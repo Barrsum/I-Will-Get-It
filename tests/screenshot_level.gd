@@ -11,6 +11,7 @@ var _out_dir := "user://screenshots"
 
 
 func _ready() -> void:
+	Game.skip_intros = true  # Intros are reviewed by screenshot_cinematic.
 	var args := OS.get_cmdline_user_args()
 	if not args.is_empty():
 		_out_dir = args[0]

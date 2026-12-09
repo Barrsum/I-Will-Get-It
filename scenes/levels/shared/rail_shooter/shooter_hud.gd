@@ -24,7 +24,7 @@ func setup(level: RailShooterLevel) -> void:
 	root.add_child(title)
 
 	_score_label = label("0", 64)
-	_score_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 36)
+	_score_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 56)
 	_score_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	root.add_child(_score_label)

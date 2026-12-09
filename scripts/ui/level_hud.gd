@@ -5,6 +5,8 @@ extends CanvasLayer
 ## Level-specific HUDs extend this and add their own counters in _build().
 
 var root: Control
+## Results card sits on the left third (leaving the right for a hero close-up) instead of centred.
+var results_on_left := false
 var _toast: Label
 var _toast_tween: Tween
 
@@ -30,6 +32,10 @@ func setup_root() -> void:
 
 ## Outlined slanted heading label, readable over any 3D background.
 func label(text: String, font_size: int, color := UIStyle.TEXT) -> Label:
+	return outlined_label(text, font_size, color)
+
+
+static func outlined_label(text: String, font_size: int, color := UIStyle.TEXT) -> Label:
 	var node := UIStyle.label(text, UIStyle.heading_font(), font_size, color)
 	node.add_theme_constant_override(&"outline_size", 12)
 	node.add_theme_color_override(&"font_outline_color", Color(UIStyle.NAVY, 0.8))
@@ -51,6 +57,31 @@ func toast(text: String, color := UIStyle.ACCENT) -> void:
 	_toast_tween.chain().tween_property(_toast, "modulate:a", 0.0, 0.3)
 
 
+## Huge centred punch-in word (countdowns: 3, 2, 1, GO!). Scales 1.6 -> 1 with a bounce, then fades.
+func big_word(text: String, font_size := 180, color := UIStyle.TEXT, hold := 0.35) -> void:
+	var word := label(text, font_size, color)
+	word.add_theme_constant_override(&"outline_size", 24)
+	# Upper third, clear of a centred hero.
+	word.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE)
+	word.anchor_top = 0.28
+	word.anchor_bottom = 0.28
+	word.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	word.grow_vertical = Control.GROW_DIRECTION_BOTH
+	word.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	root.add_child(word)
+	word.resized.connect(func() -> void: word.pivot_offset = word.size * 0.5)
+	word.scale = Vector2.ONE * 1.6
+	word.modulate.a = 0.0
+	var tween := word.create_tween()
+	tween.set_parallel()
+	tween.tween_property(word, "scale", Vector2.ONE * 0.92, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tween.tween_property(word, "modulate:a", 1.0, 0.08)
+	tween.chain().tween_property(word, "scale", Vector2.ONE, 0.1).set_trans(Tween.TRANS_SINE)
+	tween.chain().tween_interval(hold)
+	tween.chain().tween_property(word, "modulate:a", 0.0, 0.15)
+	tween.chain().tween_callback(word.queue_free)
+
+
 ## Text that pops up at a 3D position and floats away (score popups).
 func popup_at(camera: Camera3D, world_position: Vector3, text: String, color := UIStyle.ACCENT) -> void:
 	if camera.is_position_behind(world_position):
@@ -65,7 +96,24 @@ func popup_at(camera: Camera3D, world_position: Vector3, text: String, color := 
 
 
 ## Big "LEVEL N / TITLE / boast" card at the start of a fresh run.
-func show_intro(title: String, boast: String) -> void:
+## `parent` defaults to this HUD; cutscenes pass their own overlay so the card sits over the letterbox.
+func show_intro(title: String, boast: String, parent: Control = null, hold := 2.4) -> void:
+	var box := make_intro_card(title, boast)
+	(parent if parent else root).add_child(box)
+	box.modulate.a = 0.0
+	# Slow settle from slightly large: reads as a camera push-in on the title.
+	box.resized.connect(func() -> void: box.pivot_offset = box.size * 0.5)
+	box.scale = Vector2.ONE * 1.08
+	box.create_tween().tween_property(box, "scale", Vector2.ONE, hold + 0.9) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	var fade := box.create_tween()
+	fade.tween_property(box, "modulate:a", 1.0, 0.4)
+	fade.tween_interval(hold)
+	fade.tween_property(box, "modulate:a", 0.0, 0.5)
+	fade.tween_callback(box.queue_free)
+
+
+static func make_intro_card(title: String, boast: String) -> Control:
 	var box := VBoxContainer.new()
 	box.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
 	box.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -73,21 +121,20 @@ func show_intro(title: String, boast: String) -> void:
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var number := "LEVEL %d" % Game.current_level.number if not Game.current_level.is_empty() else "LEVEL"
 	for part: Array in [[number, 40, UIStyle.ACCENT], [title, 130, UIStyle.TEXT]]:
-		var node := label(part[0], part[1], part[2])
+		var node := outlined_label(part[0], part[1], part[2])
 		node.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		box.add_child(node)
 	if boast != "":
-		var quote := label(boast, 34, Color(UIStyle.TEXT, 0.9))
+		var quote := outlined_label(boast, 34, Color(UIStyle.TEXT, 0.9))
 		quote.add_theme_font_override(&"font", UIStyle.BODY_BOLD_FONT)
 		quote.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		box.add_child(quote)
-	root.add_child(box)
-	box.modulate.a = 0.0
-	var tween := create_tween()
-	tween.tween_property(box, "modulate:a", 1.0, 0.3)
-	tween.tween_interval(2.4)
-	tween.tween_property(box, "modulate:a", 0.0, 0.5)
-	tween.tween_callback(box.queue_free)
+	return box
+
+
+## Fades the whole HUD (counters, title bar) in or out, e.g. around cutscenes.
+func set_shown(shown: bool, duration := 0.35) -> void:
+	root.create_tween().tween_property(root, "modulate:a", 1.0 if shown else 0.0, duration)
 
 
 ## Results card. `rows` = [[name, value], ...]; `headline` e.g. "LEVEL COMPLETE!".
@@ -106,10 +153,14 @@ func show_results(headline: String, rows: Array, extra: Control = null,
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	holder.add_child(dim)
-	dim.create_tween().tween_property(dim, "color:a", 0.55, 0.3)
+	dim.create_tween().tween_property(dim, "color:a", 0.3 if results_on_left else 0.55, 0.3)
 	var panel := PanelContainer.new()
-	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
-	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	if results_on_left:
+		panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT, Control.PRESET_MODE_MINSIZE, 110)
+		panel.grow_horizontal = Control.GROW_DIRECTION_END
+	else:
+		panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
+		panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override(&"separation", 14)

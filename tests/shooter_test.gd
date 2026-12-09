@@ -11,6 +11,7 @@ var failures := 0
 
 
 func _ready() -> void:
+	Game.skip_intros = true
 	Settings.placeholder_voices = false
 	_run.call_deferred()
 

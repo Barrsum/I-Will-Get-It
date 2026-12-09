@@ -25,6 +25,8 @@ const GUN_AIM_DOWN := &"Pistol_Aim_Down"
 const GUN_AIM := &"Pistol_Aim_Neutral"
 const GUN_AIM_UP := &"Pistol_Aim_Up"
 const GUN_SHOOT := &"Pistol_Shoot"
+const GET_UP := &"ual2/LayToIdle"
+const FIST_PUMP := &"ual2/Yes"
 
 const UAL2_LIBRARY: AnimationLibrary = preload("res://assets/models/characters/animations/ual2_animations.glb")
 
@@ -34,6 +36,19 @@ const UAL2_LIBRARY: AnimationLibrary = preload("res://assets/models/characters/a
 @export var jog_reference_speed := 5.0
 @export var sprint_reference_speed := 7.5
 @export var crouch_reference_speed := 2.2
+@export_group("Juice")
+## Squash spring: stiffness and damping (lower damping = more wobble after a landing).
+@export var squash_stiffness := 260.0
+@export var squash_damping := 16.0
+## Max sideways lean into turns (radians).
+@export var max_lean := 0.3
+
+## Locomotion speed bands (m/s). Each switch has a little hysteresis so the clips don't
+## flicker when speed hovers on a boundary.
+const IDLE_BELOW := 0.3
+const WALK_BELOW := 3.6
+const JOG_BELOW := 6.6
+const HYSTERESIS := 0.35
 
 var _player: AnimationPlayer
 var _current: StringName
@@ -45,6 +60,11 @@ var _start_clip: StringName = IDLE
 ## Gun mode: an AnimationTree layering an aim pose on the upper body over walking legs.
 var _gun_tree: AnimationTree
 var _right_hand: BoneAttachment3D
+var _hand_rig: HandLookRig
+var _squash := 0.0
+var _squash_velocity := 0.0
+var _lean := 0.0
+var _lean_target := 0.0
 
 
 func _ready() -> void:
@@ -60,16 +80,40 @@ func _process(delta: float) -> void:
 	if _queued != &"" and not _player.is_playing():
 		_play(_queued, 0.1)
 		_queued = &""
+	# Squash & stretch: a damped spring back to 1, volume roughly preserved.
+	_squash_velocity += (-squash_stiffness * _squash - squash_damping * _squash_velocity) * delta
+	_squash += _squash_velocity * delta
+	var wide := 1.0 + _squash * 0.55
+	scale = Vector3(wide, 1.0 - _squash, wide)
+	# Lean into turns.
+	_lean = lerpf(_lean, _lean_target, 1.0 - exp(-10.0 * delta))
+	_lean_target = move_toward(_lean_target, 0.0, delta * 1.5)
+	rotation.z = _lean
+
+
+## Kick the squash spring: positive squashes (landing), negative stretches (take-off).
+func squash(amount: float) -> void:
+	_squash = clampf(amount, -0.35, 0.35)
+	_squash_velocity = 0.0
+
+
+## Lean sideways (radians, + = toward the character's left). Decays unless refreshed.
+func set_lean(angle: float) -> void:
+	_lean_target = clampf(angle, -max_lean, max_lean)
 
 
 func update_locomotion(speed: float) -> void:
 	if _hold_time > 0.0 and speed < 0.5:
 		return
-	if speed < 0.3:
+	# Bands shift toward the clip already playing, so hovering speeds don't flicker.
+	var idle_below := IDLE_BELOW + (HYSTERESIS * 0.5 if _current == IDLE else 0.0)
+	var walk_below := WALK_BELOW + (HYSTERESIS if _current == WALK else -HYSTERESIS if _current == JOG else 0.0)
+	var jog_below := JOG_BELOW + (HYSTERESIS if _current == JOG else -HYSTERESIS if _current == SPRINT else 0.0)
+	if speed < idle_below:
 		_play(IDLE)
-	elif speed < 3.6:
+	elif speed < walk_below:
 		_play(WALK, blend_time, speed / walk_reference_speed)
-	elif speed < 6.6:
+	elif speed < jog_below:
 		_play(JOG, blend_time, speed / jog_reference_speed)
 	else:
 		_play(SPRINT, blend_time, speed / sprint_reference_speed)
@@ -165,9 +209,8 @@ func right_hand() -> Node3D:
 
 ## New node that follows a humanoid bone (Head, RightHand, ...), for props like helmets.
 func attach_to_bone(bone: StringName) -> BoneAttachment3D:
-	var skeleton := find_child("GeneralSkeleton", true, false) as Skeleton3D
 	var attachment := BoneAttachment3D.new()
-	skeleton.add_child(attachment)
+	_skeleton().add_child(attachment)
 	attachment.bone_name = bone
 	return attachment
 
@@ -180,6 +223,37 @@ func play_clip(anim: StringName, blend := blend_time) -> void:
 		return
 	_queued = &""
 	_play(anim, blend)
+
+
+## Lying flat, about to get up (the first frame of the get-up clip, held).
+func pose_lying() -> void:
+	_queued = &""
+	_play(GET_UP, 0.0, 0.0, true)
+
+
+## Rolls over and stands up from pose_lying(). Returns the clip duration.
+func play_get_up(speed := 1.0) -> float:
+	_queued = IDLE
+	_play(GET_UP, 0.15, speed, true)
+	return _player.get_animation(GET_UP).length / speed
+
+
+## "Looks at his own hand": IK lifts the right hand in front of the face, palm turned in,
+## and the head tilts to study it. 0 = off, 1 = full pose; tween it for a smooth raise.
+## Layered over whatever clip is playing (use Idle underneath).
+func set_hand_look(weight: float) -> void:
+	if _hand_rig == null:
+		if weight <= 0.0:
+			return
+		_hand_rig = HandLookRig.new()
+		_hand_rig.build(_skeleton(), self)
+	_hand_rig.set_weight(weight)
+
+
+## Small wrist turn while looking (the hand is studied from both sides). -1..1.
+func set_hand_turn(amount: float) -> void:
+	if _hand_rig:
+		_hand_rig.hand_turn = amount
 
 
 ## Recolours the whole body (NPCs reuse the mannequin with a different look).
@@ -233,6 +307,10 @@ func _build_gun_tree() -> AnimationTree:
 	tree.anim_player = tree.get_path_to(_player)
 	tree.set(&"parameters/mix/blend_amount", 1.0)
 	return tree
+
+
+func _skeleton() -> Skeleton3D:
+	return find_child("GeneralSkeleton", true, false) as Skeleton3D
 
 
 func _clip(anim: StringName) -> AnimationNodeAnimation:

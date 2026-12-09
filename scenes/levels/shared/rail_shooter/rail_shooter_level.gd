@@ -107,7 +107,8 @@ func _ready() -> void:
 
 
 func _run() -> void:
-	await intro()
+	if not Game.skip_intros:
+		await intro()
 	driving = true
 	can_shoot = true
 
@@ -221,9 +222,9 @@ func _spawn_hero() -> void:
 	hero.collision_shape.disabled = true
 	hero.skin.set_gun_mode(true)
 	hero.camera.aim_arm_length = 3.4
-	hero.camera.aim_shoulder_offset = 1.0
+	hero.camera.aim_shoulder_offset = 1.9  # Hero sits left of centre, off the lane aliens arrive in.
 	hero.camera.aim_fov_multiplier = 1.0
-	hero.camera.pivot_height = 1.9
+	hero.camera.pivot_height = 2.2
 	hero.camera.yaw_center = 0.0
 	hero.camera.yaw_limit = deg_to_rad(look_limit_degrees)
 	hero.camera.pitch = deg_to_rad(2.0)

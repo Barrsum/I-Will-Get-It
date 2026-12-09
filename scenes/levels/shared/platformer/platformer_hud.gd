@@ -11,6 +11,22 @@ var _time_label: Label
 func setup(level: Node) -> void:
 	_level = level
 	setup_root()
+	# Soft dark band behind the top bar so blocks and sky never fight the numbers.
+	var gradient := Gradient.new()
+	gradient.set_color(0, Color(0.02, 0.04, 0.12, 0.5))
+	gradient.set_color(1, Color(0.02, 0.04, 0.12, 0.0))
+	var scrim_texture := GradientTexture2D.new()
+	scrim_texture.gradient = gradient
+	scrim_texture.fill_from = Vector2(0.5, 0.0)
+	scrim_texture.fill_to = Vector2(0.5, 1.0)
+	var scrim := TextureRect.new()
+	scrim.texture = scrim_texture
+	scrim.stretch_mode = TextureRect.STRETCH_SCALE
+	scrim.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	scrim.offset_bottom = 140
+	scrim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(scrim)
+	root.move_child(scrim, 0)
 
 	var bar := HBoxContainer.new()
 	bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE, Control.PRESET_MODE_MINSIZE, 36)

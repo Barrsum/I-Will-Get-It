@@ -22,9 +22,12 @@ var current_level: Dictionary = {}
 var checkpoint_index := -1
 var deaths := 0
 var elapsed := 0.0
+## Automated tests set this so levels start straight in gameplay (no opening cutscene).
+var skip_intros := false
 
 var _fade: ColorRect
 var _busy := false
+var _hitstop_id := 0
 
 
 func _ready() -> void:
@@ -88,10 +91,23 @@ func goto_main_menu() -> void:
 	change_scene(MAIN_MENU)
 
 
+## Freezes time for a split second (hit-stop) to sell an impact: stomps, hits, big kills.
+## Overlapping calls extend rather than stack.
+func hitstop(duration := 0.06, time_scale := 0.03) -> void:
+	_hitstop_id += 1
+	var id := _hitstop_id
+	Engine.time_scale = time_scale
+	await get_tree().create_timer(duration, true, false, true).timeout
+	if id == _hitstop_id:
+		Engine.time_scale = 1.0
+
+
 func change_scene(path: String) -> void:
 	if _busy:
 		return
 	_busy = true
+	_hitstop_id += 1
+	Engine.time_scale = 1.0
 	_fade.mouse_filter = Control.MOUSE_FILTER_STOP
 	var tween := create_tween()
 	tween.tween_property(_fade, "color:a", 1.0, FADE_TIME)

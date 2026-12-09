@@ -51,8 +51,17 @@ var _pivot_y := 0.0
 var _snap_next := true
 var _look_ahead := 0.0
 var _follow_y := 0.0
+## Side scroll: height of the last floor he stood on (the view frames platforms, not jumps).
+var _ground_y := 0.0
 ## Fixed viewpoint (e.g. beside a loop) that watches the hero; null = normal follow camera.
 var _view_point: Variant = null
+## Shake: trauma 0..1 decays over time; the visible shake is trauma² (small knocks stay subtle).
+var _trauma := 0.0
+var _shake_time := 0.0
+## Landing dip: a spring that pushes the view down and lets it bounce back.
+var _dip := 0.0
+var _dip_velocity := 0.0
+var _fov_kick := 0.0
 
 @onready var _pitch_pivot: Node3D = $Pitch
 @onready var _arm: SpringArm3D = $Pitch/SpringArm3D
@@ -80,10 +89,44 @@ func _unhandled_input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	if side_scroll:
 		_process_side_scroll(delta)
-		return
-	if _view_point != null:
+	elif _view_point != null:
 		_process_view_point(delta)
-		return
+	else:
+		_process_follow(delta)
+	_apply_shake(delta)
+
+
+## Adds camera shake. ~0.15 bump, ~0.35 heavy landing, ~0.6 explosion, 1.0 maximum.
+func add_trauma(amount: float) -> void:
+	_trauma = minf(_trauma + amount, 1.0)
+
+
+## Widens the lens for a moment (degrees), easing back: bursts, boosts, starts.
+func kick_fov(degrees: float) -> void:
+	_fov_kick += degrees
+
+
+## Pushes the view down briefly (metres), springing back: weight on heavy landings.
+func add_dip(amount: float) -> void:
+	_dip_velocity -= amount * 14.0
+
+
+func _apply_shake(delta: float) -> void:
+	camera.fov -= _fov_kick
+	_fov_kick = lerpf(_fov_kick, 0.0, 1.0 - exp(-5.0 * delta))
+	camera.fov += _fov_kick
+	_trauma = maxf(_trauma - delta * 1.6, 0.0)
+	_shake_time += delta
+	_dip_velocity += (-180.0 * _dip - 14.0 * _dip_velocity) * delta
+	_dip += _dip_velocity * delta
+	var shake := _trauma * _trauma * Settings.screen_shake
+	var t := _shake_time * 31.0
+	var amplitude := 0.32 * shake
+	camera.h_offset = (sin(t * 1.0) + sin(t * 2.31 + 1.3) * 0.6) * amplitude
+	camera.v_offset = (sin(t * 1.17 + 0.7) + sin(t * 2.73) * 0.6) * amplitude + _dip
+
+
+func _process_follow(delta: float) -> void:
 	var stick := Input.get_vector(&"look_left", &"look_right", &"look_up", &"look_down")
 	if not stick.is_zero_approx():
 		stick *= stick.length()  # Quadratic response: precise near centre, fast at the edge.
@@ -155,15 +198,37 @@ func _process_side_scroll(delta: float) -> void:
 	var snapping := _snap_next
 	_snap_next = false
 
-	# Look ahead in the direction of travel; hold the last offset while standing still.
-	if absf(_hero.velocity.x) > 0.5:
-		var wanted := signf(_hero.velocity.x) * side_look_ahead
-		_look_ahead = wanted if snapping else lerpf(_look_ahead, wanted, 1.0 - exp(-1.8 * delta))
-	# Vertical: lazy while jumping so the view doesn't bob, faster on the ground, fast when falling away.
-	var wanted_y := target.y + side_height
-	var rate := 3.0 if _hero.is_on_floor() else 1.0
+	# Look ahead in the direction of travel, more the faster he goes; a small lead while standing
+	# (toward where he faces) keeps him near 40% of the screen instead of pinned to an edge.
+	var facing := signf(_hero.facing_direction().x) if absf(_hero.facing_direction().x) > 0.1 else 1.0
+	var run := clampf(absf(_hero.velocity.x) / maxf(_hero.jog_speed, 0.1), 0.0, 1.0)
+	var lead_dir := signf(_hero.velocity.x) if absf(_hero.velocity.x) > 0.5 else facing
+	var wanted := lead_dir * side_look_ahead * lerpf(0.35, 1.0, run)
+	_look_ahead = wanted if snapping else lerpf(_look_ahead, wanted, 1.0 - exp(-2.0 * delta))
+	# Vertical: lazy while jumping so the view doesn't bob, faster on the ground, fast when falling
+	# away; while dropping, lean the view down so the landing spot is on screen.
+	# Frame the platform he stands on: re-centre only on landing, follow mid-air only once he
+	# rises 3 m above it or drops below it.
+	if snapping or _hero.is_on_floor():
+		_ground_y = target.y
+	var base_y := _ground_y
+	if target.y > _ground_y + 2.0:
+		base_y = target.y - 2.0
+	elif target.y < _ground_y:
+		base_y = target.y
+	var wanted_y := base_y + side_height
+	if _hero.velocity.y < -4.0:
+		wanted_y -= 1.5
+	elif _hero.velocity.y > 6.0:
+		wanted_y += 1.0
+	var rate := 7.0 if _hero.is_on_floor() else 2.0
 	if wanted_y < _follow_y - 3.0 or wanted_y > _follow_y + 3.5:
 		rate = 8.0
+	# Never let his head reach the top ~22% of the screen: catch up hard if it gets close.
+	var min_follow := target.y + 0.6 * _hero.size_scale
+	if _follow_y < min_follow:
+		wanted_y = maxf(wanted_y, min_follow + 0.4)
+		rate = 12.0
 	_follow_y = wanted_y if snapping else lerpf(_follow_y, wanted_y, 1.0 - exp(-rate * delta))
 
 	global_position = Vector3(maxf(target.x + _look_ahead, side_limit_left), _follow_y, target.z)

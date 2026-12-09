@@ -21,6 +21,7 @@ var spawn_yaw := 0.0
 
 var _checkpoints: Array[Checkpoint] = []
 var _finished := false
+var _intro_running := false
 
 
 ## Override: build geometry, pickups and gadgets; set spawn_point.
@@ -36,11 +37,41 @@ func _ready() -> void:
 	add_child(hud)
 	hud.setup(self)
 	add_child(PauseMenu.new())
+	if not Game.skip_intros:
+		_run_intro.call_deferred()
+
+
+func _run_intro() -> void:
+	_intro_running = true
+	hero.set_frozen(true)
+	await play_intro()
+	await countdown()
+	_intro_running = false
+
+
+## Override for an opening cutscene; leave the camera on the hero's gameplay camera.
+## Default: just the title card.
+func play_intro() -> void:
 	hud.show_intro(level_title, boast)
 
 
+## 3-2-1-GO! The clock starts and the hero is released on GO.
+func countdown() -> void:
+	for word: String in ["3", "2", "1"]:
+		hud.big_word(word, 180, UIStyle.TEXT, 0.3)
+		hero.camera.add_trauma(0.06)
+		await get_tree().create_timer(0.65).timeout
+	hud.big_word("GO!", 220, UIStyle.ACCENT, 0.4)
+	hero.set_frozen(false)
+	# Burst start: a ring of dust, the lens punches wide, a jolt.
+	hero.camera.add_trauma(0.2)
+	hero.camera.kick_fov(8.0)
+	FX.shockwave(self, hero.global_position, 3.5, 0.4, FX.DUST_COLOR)
+	FX.dust_puff(self, hero.global_position, 1.0)
+
+
 func _process(delta: float) -> void:
-	if not _finished:
+	if not _finished and not _intro_running:
 		Game.elapsed += delta
 
 

@@ -54,6 +54,29 @@ func build_course() -> void:
 	_forest()
 
 
+## Opening: a fast, low flyover of the whole course from the finish back to the start line,
+## then the camera settles in behind the hero, who drops into a ready stance.
+func play_intro() -> void:
+	var cine := Cinematic.new()
+	add_child(cine)
+	var start := spawn_point
+	cine.begin([hud.root], 60.0, true)
+	cine.title_card(level_title, boast, 2.4)
+	await cine.shot(Vector3(-26.0, 26.0, -300.0), Vector3(7.0, 6.0, -60.0), Vector3(0.0, 4.0, -230.0), 5.2, {
+		"via": Vector3(22.0, 34.0, -170.0), "look_to": start + Vector3(0.0, 1.0, 0.0),
+		"fov_from": 60.0, "fov_to": 52.0, "sway": 0.0, "roll": -6.0,
+	})
+	# Whip round the start line to the hero, who shakes out and gets ready.
+	hero.skin.play_clip(&"Punch_Enter", 0.3)
+	# Sun-side three-quarter (the sun is behind him; a straight front shot is backlit).
+	await cine.shot(start + Vector3(-7.0, 2.2, -5.0), start + Vector3(-3.6, 1.5, -1.6), start + Vector3(0.0, 1.15, 0.0), 1.8,
+		{"fov_from": 50.0, "fov_to": 42.0, "ease": "out"})
+	hero.skin.play_clip(HeroSkin.IDLE, 0.3)
+	cine.end()
+	await cine.blend_to(hero.camera.camera, 1.0)
+	get_tree().create_timer(2.0).timeout.connect(cine.queue_free)
+
+
 # --- Geometry -------------------------------------------------------------------------------------
 
 ## Grass-topped earth block; `top_center` is the middle of the walkable top face.
@@ -114,6 +137,9 @@ func _environment() -> void:
 	env.ambient_light_energy = 1.1
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_white = 6.0
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.25
+	env.adjustment_contrast = 1.06
 	env.ssao_enabled = true
 	env.glow_enabled = true
 	env.glow_intensity = 0.4

@@ -46,6 +46,8 @@ func on_hero_contact(hero: Hero, normal: Vector3, impact_velocity: Vector3) -> v
 func bump(hero: Hero) -> void:
 	if _bouncing:
 		return
+	hero.camera.add_trauma(0.14)
+	hero.skin.squash(0.12)
 	level.knock_out_enemies_on(self)
 	match kind:
 		Kind.BRICK:

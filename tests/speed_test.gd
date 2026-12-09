@@ -10,6 +10,7 @@ var failures := 0
 
 
 func _ready() -> void:
+	Game.skip_intros = true
 	_run.call_deferred()
 
 

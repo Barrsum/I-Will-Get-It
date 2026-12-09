@@ -29,29 +29,57 @@ var _time := 0.0
 # --- Story ----------------------------------------------------------------------------------------
 
 func intro() -> void:
+	var cine := Cinematic.new()
+	add_child(cine)
+	var mount := mount_position()
+	var drop_from := mount + Vector3(0, 9.0, 7.0)
+	hero_on_mount = false
+	hero.global_position = drop_from
+	hero.visual_root.visible = false
+	hero.skin.set_gun_mode(false)
+	cine.begin([hud.root], 50.0, true)
+
+	# 1. The city under attack: from street level under the mothership, crane up and back
+	#    along the avenue to the waiting tank.
+	cine.title_card(level_title, boast, 2.6)
+	await cine.shot(mount + Vector3(-3.0, 2.0, -70.0), mount + Vector3(5.5, 6.0, 22.0),
+		Vector3(0.0, 90.0, START_Z - track_length - 160.0), 5.5, {
+			"via": mount + Vector3(3.0, 30.0, -26.0), "look_to": drop_from + Vector3(0, -2.0, 0),
+			"fov_from": 58.0, "fov_to": 50.0, "sway": 0.02,
+		})
+
+	# 2. The sky tears open above the tank and the hero tumbles out of it.
 	var portal := Portal.new()
 	portal.radius = 2.2
 	add_child(portal)
-	var drop_from := mount_position() + Vector3(0, 9.0, 7.0)
 	portal.global_position = drop_from
 	portal.rotation.x = deg_to_rad(-60.0)
-	hero_on_mount = false
-	hero.global_position = drop_from
-	hero.skin.set_gun_mode(false)
+	var low := mount + Vector3(4.5, 3.0, 9.0)
+	cine.hold(low, drop_from, 4.0, {"fov_from": 48.0, "sway": 0.03})
+	if not cine.skipped:
+		await portal.open(0.6)
+	hero.visual_root.visible = true
 	hero.skin.play_fall()
-	hud.show_intro(level_title, boast)
-	await portal.open(0.6)
-
-	# Tumble out of the portal and land on the tank.
-	var fall := create_tween()
-	fall.tween_method(func(t: float) -> void:
+	cine.shot(low, low + Vector3(-1.0, 0.3, -2.0), hero, 1.0, {"look_offset": Vector3(0, 1.0, 0),
+		"fov_from": 48.0, "fov_to": 42.0})
+	await cine.tween_value(func(t: float) -> void:
 		var flat := drop_from.lerp(mount_position(), t)
-		hero.global_position = flat + Vector3.UP * sin(t * PI) * 2.0, 0.0, 1.0, 1.0)
-	await fall.finished
+		hero.global_position = flat + Vector3.UP * sin(t * PI) * 2.0, 0.0, 1.0, 1.0,
+		Tween.TRANS_LINEAR, Tween.EASE_IN_OUT)
 	hero_on_mount = true
 	hero.skin.set_gun_mode(true)
 	_shake_tank(0.25)
+	cine.shake(0.5)
+	if not cine.skipped:
+		FX.dust_puff(self, mount_position(), 1.0, Color(0.85, 0.87, 0.9))
 	portal.close()
+	await cine.wait(0.8)
+
+	# 3. Settle in behind the gun.
+	cine.end()
+	await cine.blend_to(hero.camera.camera, 1.1)
+	get_tree().create_timer(2.0).timeout.connect(cine.queue_free)
+	await get_tree().create_timer(0.5).timeout  # Let the HUD land before the Commander talks.
 
 	await speak([
 		{"speaker": "COMMANDER", "voice": &"commander", "text": "Where the hell did you come from? ...Doesn't matter."},
@@ -257,6 +285,9 @@ func _environment() -> void:
 	env.ambient_light_energy = 1.0
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_white = 6.0
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.15
+	env.adjustment_contrast = 1.05
 	env.ssao_enabled = true
 	env.glow_enabled = true
 	env.glow_intensity = 0.45

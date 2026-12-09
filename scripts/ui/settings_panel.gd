@@ -17,6 +17,7 @@ const SCHEMA: Array[Dictionary] = [
 	{"key": &"fullscreen", "label": "Fullscreen"},
 	{"key": &"vsync", "label": "V-Sync"},
 	{"key": &"show_fps", "label": "Show FPS"},
+	{"key": &"screen_shake", "label": "Screen shake", "min": 0.0, "max": 1.0, "step": 0.05, "format": "%d%%", "display_scale": 100.0},
 	{"section": "AUDIO"},
 	{"key": &"master_volume", "label": "Master volume", "min": 0.0, "max": 1.0, "step": 0.01, "format": "%d%%", "display_scale": 100.0},
 	{"key": &"placeholder_voices", "label": "Placeholder voices (text-to-speech)"},

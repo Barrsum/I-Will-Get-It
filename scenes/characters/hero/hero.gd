@@ -113,6 +113,8 @@ var launched_rise := false
 @onready var skin: HeroSkin = $VisualRoot/Skin
 @onready var state_machine: StateMachine = $StateMachine
 @onready var collision_shape: CollisionShape3D = $CollisionShape3D
+## Presentation: squash, dust, landing camera kick (see HeroFX).
+var fx: HeroFX
 
 
 func _ready() -> void:
@@ -122,6 +124,8 @@ func _ready() -> void:
 	_capsule.radius = capsule_radius
 	collision_shape.shape = _capsule
 	_set_capsule_height(standing_height)
+	fx = HeroFX.new()
+	add_child(fx)
 
 	# The body never rotates; facing lives on VisualRoot and look direction on the camera.
 	_spawn_transform = global_transform
@@ -263,6 +267,7 @@ func launch(new_velocity: Vector3) -> void:
 	coyote = 0.0
 	launched_rise = true
 	skin.play_jump()
+	skin.squash(-0.3)
 	state_machine.transition_to(STATE_AIR)
 
 
@@ -303,7 +308,12 @@ func update_facing(delta: float, direction: Vector3) -> void:
 		target_yaw = atan2(direction.x, direction.z)
 	else:
 		return
-	visual_root.rotation.y = lerp_angle(visual_root.rotation.y, target_yaw, 1.0 - exp(-turn_speed * delta))
+	var before := visual_root.rotation.y
+	visual_root.rotation.y = lerp_angle(before, target_yaw, 1.0 - exp(-turn_speed * delta))
+	# Lean into turns at speed (not in 2.5D, where turning is a 180° flip).
+	if not side_scroll and is_on_floor() and delta > 0.0:
+		var yaw_rate := angle_difference(before, visual_root.rotation.y) / delta
+		skin.set_lean(-yaw_rate * horizontal_speed() * 0.012)
 
 
 func face_direction_instantly(direction: Vector3) -> void:

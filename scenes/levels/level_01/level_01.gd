@@ -18,16 +18,131 @@ func get_map() -> PackedStringArray:
 	return text.strip_edges(false, true).split("\n")
 
 
+## Opening: a sweep over the whole road, a comet strikes the start, the hero picks himself up,
+## stares at his glowing hand — the boast was heard — and gives a thumbs-up: "I will get it."
+## Skippable; every step goes through the Cinematic, so a skip snaps to the end state.
+func play_intro() -> void:
+	var cine := Cinematic.new()
+	add_child(cine)
+	hero.set_frozen(true)
+	hero.visual_root.visible = false
+	var spawn := spawn_position()
+	var road_end := map_width_cells * PlatformerArt.CELL
+	cine.begin([hud.root], 50.0, true)
+
+	# 1. The world: a high sweep from the castle back along the road. Near its end a star
+	#    streaks in over the hills while the camera is still on the road.
+	cine.title_card(level_title, boast, 2.0)
+	var sky := spawn + Vector3(-22.0, 34.0, -34.0)
+	var comet := FX.comet(self)
+	comet.visible = false
+	comet.global_position = sky
+	var watch := spawn + Vector3(7.0, 2.4, 12.0)
+	cine.shot(Vector3(road_end - 10.0, 30.0, 52.0), watch,
+		Vector3(road_end - 40.0, 3.0, -10.0), 4.6, {
+			"via": Vector3(road_end * 0.45, 26.0, 62.0),
+			"look_to": spawn.lerp(sky, 0.25),  # End on the patch of sky the star comes out of.
+			"fov_from": 52.0, "fov_to": 50.0, "sway": 0.0,
+		})
+	await cine.wait(3.3)
+
+	# 2. The star falls and slams into the start of the road.
+	comet.visible = true
+	comet.scale = Vector3.ONE * 2.5  # Reads from far away; shrinks as it closes in.
+	await cine.tween_value(func(t: float) -> void:
+		comet.global_position = sky.lerp(spawn + Vector3.UP * 0.4, t)
+		comet.scale = Vector3.ONE * lerpf(2.5, 1.2, t), 0.0, 1.0, 1.3,
+		Tween.TRANS_QUAD, Tween.EASE_IN)
+	comet.queue_free()
+	hero.visual_root.visible = true
+	hero.visual_root.rotation.y = PI * 0.5  # Faces down the road; right hand on the camera side.
+	hero.skin.pose_lying()
+	if not cine.skipped:
+		Game.hitstop(0.08)
+		cine.flash(0.9, 0.7, Color(0.85, 0.95, 1.0))
+		cine.shake(0.75)
+		FX.shockwave(self, spawn, 8.0, 0.8, FX.MAGIC_COLOR)
+		get_tree().create_timer(0.15).timeout.connect(FX.dust_puff.bind(self, spawn, 1.0))
+		FX.sparkles(self, spawn + Vector3.UP * 0.8, 46, 1.6)
+		FX.light_flash(self, spawn + Vector3.UP * 1.5, FX.MAGIC_COLOR, 10.0, 16.0, 1.2)
+	await cine.hold(spawn + Vector3(2.0, 1.1, 3.4), spawn + Vector3(0.0, 0.25, 0.0), 0.8, {"fov_from": 42.0})
+
+	# 3. He picks himself up (low camera rising with him).
+	var get_up_time := hero.skin.play_get_up(1.3)
+	await cine.shot(spawn + Vector3(2.4, 0.4, 3.2), spawn + Vector3(2.0, 1.4, 3.0),
+		spawn + Vector3(0.0, 0.4, 0.0), get_up_time, {
+			"look_to": spawn + Vector3(0.0, 1.3, 0.0), "fov_from": 44.0, "fov_to": 40.0,
+		})
+
+	# 4. His hand is glowing. Over his right shoulder (wide, glow in the open third) as he lifts it...
+	var glow := FX.hand_glow(hero.skin.right_hand())
+	var head := spawn + Vector3(0.0, 1.55, 0.0)
+	var hand_spot := head + Vector3(0.33, -0.16, 0.06)
+	cine.shot(head + Vector3(-1.4, 0.35, 0.8), head + Vector3(-1.2, 0.3, 0.7), hand_spot + Vector3(0.25, 0.0, -0.1), 1.7,
+		{"fov_from": 38.0, "fov_to": 34.0, "sway": 0.01})
+	# The hand is already on its way up on the cut, so the glow is in frame from the first beat.
+	await cine.tween_value(func(w: float) -> void:
+		hero.skin.set_hand_look(w)
+		FX.set_glow(glow, w), 0.6, 1.0, 0.7)
+	await cine.wait(0.7)
+	# ...then round the front to see him take it in as he turns it over.
+	cine.caption("What... did that comet just do to me?", 3.0)
+	cine.shot(spawn + Vector3(1.55, 1.45, 2.1), spawn + Vector3(1.3, 1.5, 1.8), head + Vector3(0.2, -0.12, 0.04), 2.6,
+		{"fov_from": 38.0, "fov_to": 33.0, "sway": 0.012})
+	await cine.tween_value(hero.skin.set_hand_turn, -1.0, 0.35, 1.7)
+	if not cine.skipped:
+		FX.sparkles(self, hero.skin.right_hand().global_position, 16, 0.3)
+	await cine.tween_value(func(w: float) -> void:
+		hero.skin.set_hand_look(w)
+		FX.set_glow(glow, w), 1.0, 0.0, 0.5)
+	glow.queue_free()
+
+	# 5. The bro, watching from the hill, comes in over the radio; the hero answers him.
+	cine.clear_captions()  # His thought ends before the bro speaks.
+	var radio := Dialogue.new()
+	add_child(radio)
+	await cine.wait(0.2)
+	if not cine.skipped:
+		radio.say([{"speaker": "BRO  ·  ON THE HILL", "voice": &"bro",
+			"text": "...Dude. Did that comet just— are you GLOWING?!"}])
+	await cine.hold(spawn + Vector3(1.6, 1.5, 2.6), spawn + Vector3(0.0, 1.35, 0.0), 1.7,
+		{"fov_from": 38.0, "fov_to": 36.0, "sway": 0.012})
+	# He turns toward the hill on the bro's last words: thumbs-up, then faces the road.
+	cine.tween_value(func(yaw: float) -> void: hero.visual_root.rotation.y = yaw, PI * 0.5, 0.25, 0.35)
+	hero.skin.play_clip(HeroSkin.FIST_PUMP, 0.2)
+	cine.caption("I will get it.", 1.5, UIStyle.ACCENT)
+	await cine.wait(0.4)
+	radio.stop()
+	radio.queue_free()
+	await cine.shot(spawn + Vector3(0.9, 1.45, 3.4), spawn + Vector3(0.8, 1.4, 3.0), spawn + Vector3(0.0, 1.3, 0.0), 1.1,
+		{"fov_from": 40.0, "fov_to": 38.0})
+	hero.skin.play_clip(HeroSkin.IDLE, 0.25)
+	cine.tween_value(func(yaw: float) -> void: hero.visual_root.rotation.y = yaw, 0.25, PI * 0.5, 0.45)
+	# Bars retract and the HUD returns while the camera glides into gameplay; control at once.
+	cine.end()
+	hero.set_frozen(false)
+	await cine.blend_to(hero.camera.camera, 1.0)
+
+	hero.skin.set_hand_look(0.0)
+	hero.visual_root.rotation.y = PI * 0.5
+	hero.visual_root.visible = true
+	await get_tree().create_timer(2.0).timeout
+	cine.queue_free()
+
+
+## After the flag: no menu yet — the climax plays straight on (the dance, the tear in the sky,
+## the walk into the light) and the results card arrives on the white-out, with CONTINUE.
 func _after_goal() -> void:
-	_results = hud.show_level_results(coins, Game.elapsed, Game.deaths, "ENTER THE PORTAL", _portal_cutscene)
+	await get_tree().create_timer(1.8).timeout
+	_portal_cutscene()
 
 
 func _portal_cutscene() -> void:
 	if _cutscene_running:
 		return
 	_cutscene_running = true
-	_results.queue_free()
 	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
+	hud.set_shown(false)  # Counters out of the way; back with the results card.
 
 	var castle_x := map_width_cells * PlatformerArt.CELL - 12.0
 	var ground_y := 2 * PlatformerArt.CELL
@@ -37,23 +152,40 @@ func _portal_cutscene() -> void:
 	portal.global_position = Vector3(castle_x, ground_y + 2.5, 0.6)
 	hero.visual_root.rotation.y = PI * 0.5  # Face the castle.
 	hero.skin.update_locomotion(0.0)
-	hud.toast("WHAT IS THAT?!", Color(0.6, 0.9, 1.0))
+	# Pull out wide: hero in the foreground, the castle and the tear in the sky beyond.
+	var cine := goal_cinematic
+	cine.caption("...What is THAT?!", 2.0, Color(0.6, 0.9, 1.0))
+	var mid := (hero.global_position + portal.global_position) * 0.5
+	var wide := Vector3(mid.x - 1.0, ground_y + 2.6, 14.0)
+	cine.shot(cine.camera.global_position, wide, Vector3(mid.x, ground_y + 2.0, 0.0), 1.4,
+		{"fov_from": cine.camera.fov, "fov_to": 46.0, "sway": 0.02})
+	cine.shake(0.3)
 	await portal.open(1.1)
 
 	morph_world(3.5)
 	hero.skin.update_locomotion(WALK_SPEED)
 	var target_x := castle_x - 0.4
+	var walk_time := maxf(target_x - hero.global_position.x, 0.5) / WALK_SPEED
+	# Walk with him from just behind, so he's a silhouette against the portal, not lost in it.
+	var start_x := hero.global_position.x
+	cine.shot(Vector3(start_x - 2.0, ground_y + 1.5, 6.0), Vector3(target_x - 2.0, ground_y + 1.5, 6.0), hero, walk_time,
+		{"look_offset": Vector3(2.5, 1.3, 0.0), "fov_from": 46.0, "fov_to": 42.0, "ease": "linear", "sway": 0.03})
 	var walk := create_tween()
-	walk.tween_property(hero, "global_position:x", target_x, maxf(target_x - hero.global_position.x, 0.5) / WALK_SPEED)
+	walk.tween_property(hero, "global_position:x", target_x, walk_time)
 	await walk.finished
 
-	# Step into the light.
+	# Step into the light: he shrinks into the portal, the screen whites out and holds,
+	# settles to a soft dim, the bars leave, and only then the results slide in.
 	var enter := create_tween().set_parallel()
 	enter.tween_property(hero.visual_root, "scale", Vector3.ZERO, 0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
 	enter.tween_property(hero, "global_position:y", ground_y + 1.0, 0.45)
 	await enter.finished
-	await get_tree().create_timer(0.5).timeout
-	Game.start_level(&"level_02")
+	await cine.white_out(0.25, 0.45)
+	cine.end()  # Bars out, white clears over 0.4s; the card arrives with it.
+	hud.results_on_left = false
+	hud.set_shown(true, 0.2)
+	_results = hud.show_level_results(coins, Game.elapsed, Game.deaths, "CONTINUE",
+		Game.start_level.bind(&"level_02"))
 
 
 ## Turns the mushroom world into white/steel future-tech panels under a hazy, smoky sky.

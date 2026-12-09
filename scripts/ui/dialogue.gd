@@ -28,7 +28,7 @@ var _skip := false
 
 
 func _ready() -> void:
-	layer = 8
+	layer = 9  # Above cutscene letterbox bars (Cinematic is 8).
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var root := Control.new()
 	root.theme = UIStyle.get_theme()
@@ -37,10 +37,13 @@ func _ready() -> void:
 	add_child(root)
 
 	_panel = PanelContainer.new()
-	_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 70)
-	_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	# Radio-style box, bottom-right: the hero sits left of centre (shoulder camera / look-ahead),
+	# so this keeps him and the crosshair clear.
+	_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 48)
+	_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_panel.custom_minimum_size.x = 1100
+	_panel.custom_minimum_size.x = 660
+	_panel.self_modulate.a = 0.8
 	_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_panel)
 	var row := HBoxContainer.new()
@@ -56,7 +59,7 @@ func _ready() -> void:
 	column.add_child(_speaker)
 	_text = UIStyle.label("", UIStyle.BODY_BOLD_FONT, 36)
 	_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_text.custom_minimum_size.x = 1000
+	_text.custom_minimum_size.x = 590
 	column.add_child(_text)
 	_panel.hide()
 
@@ -67,6 +70,12 @@ func say(lines: Array) -> void:
 		await _show_line(line)
 	_panel.hide()
 	finished.emit()
+
+
+## Cuts the current line short and hides the box (e.g. a skipped cutscene).
+func stop() -> void:
+	DisplayServer.tts_stop()
+	_panel.hide()
 
 
 func is_talking() -> bool:

@@ -36,6 +36,9 @@ var _dying := false
 var _complete := false
 var _invulnerable := 0.0
 var _pending_grow := false
+var _intro_running := false
+## Letterboxed camera that takes over at the flagpole (subclass endings keep using it).
+var goal_cinematic: Cinematic
 var environment: Environment
 var sky_material: ProceduralSkyMaterial
 var sun: DirectionalLight3D
@@ -56,12 +59,33 @@ func _ready() -> void:
 	add_child(hud)
 	hud.setup(self)
 	add_child(PauseMenu.new())
-	if Game.checkpoint_index < 0 and Game.deaths == 0:
-		hud.show_intro(level_title, boast)
+	if Game.skip_intros:
+		pass
+	elif Game.checkpoint_index < 0 and Game.deaths == 0:
+		_run_intro.call_deferred()
+	else:
+		hero.fx.poof.call_deferred()  # Back for another try.
+
+
+func _run_intro() -> void:
+	_intro_running = true
+	await play_intro()
+	_intro_running = false
+
+
+## Override for a level's opening cutscene (the hero is free to move once it returns).
+## Default: just the title card.
+func play_intro() -> void:
+	hud.show_intro(level_title, boast)
+
+
+## Where the hero starts a fresh run (feet).
+func spawn_position() -> Vector3:
+	return _spawn
 
 
 func _process(delta: float) -> void:
-	if _complete or _dying:
+	if _complete or _dying or _intro_running:
 		return
 	Game.elapsed += delta
 	if _invulnerable > 0.0:
@@ -105,6 +129,11 @@ func hero_touched_enemy(enemy: Grumble) -> void:
 		enemy.stomp()
 		hero.velocity.y = hero.jump_velocity * (0.8 if hero.is_jump_held() else 0.5)
 		hero.skin.play_jump()
+		hero.skin.squash(-0.28)
+		hero.camera.add_trauma(0.2)
+		FX.dust_puff(self, enemy.global_position, 0.7)
+		FX.shockwave(self, enemy.global_position, 2.2, 0.35)
+		Game.hitstop(0.05)
 	else:
 		damage_hero()
 
@@ -117,6 +146,8 @@ func damage_hero() -> void:
 		_pending_grow = false
 		_invulnerable = INVULNERABLE_TIME
 		hero.skin.play_hit()
+		hero.camera.add_trauma(0.45)
+		Game.hitstop(0.1)
 		hud.toast("OUCH!")
 	else:
 		kill_hero(true)
@@ -129,9 +160,19 @@ func kill_hero(play_animation: bool) -> void:
 	Game.deaths += 1
 	hero.set_frozen(true)
 	hero.visual_root.visible = true
+	hero.camera.add_trauma(0.55 if play_animation else 0.3)
 	if play_animation:
-		hero.skin.play_death()
-	await get_tree().create_timer(1.4 if play_animation else 0.5).timeout
+		# Knocked back: a hit, a pop up and away from the enemy, then down.
+		Game.hitstop(0.08, 0.05)
+		hero.skin.play_hit()
+		var back := -signf(hero.facing_direction().x) if absf(hero.facing_direction().x) > 0.1 else -1.0
+		var from := hero.global_position
+		var pop := create_tween()
+		pop.tween_method(func(t: float) -> void:
+			hero.global_position = from + Vector3(back * 3.0 * t, 2.0 * sin(t * PI) - 0.2 * t, 0.0), 0.0, 1.0, 0.55)
+		pop.tween_callback(hero.skin.play_death)
+		FX.dust_puff(self, from, 0.8)
+	await get_tree().create_timer(0.7 if play_animation else 0.45).timeout
 	Game.reload_level()
 
 
@@ -140,6 +181,7 @@ func reach_checkpoint(checkpoint: Checkpoint) -> void:
 	if index > Game.checkpoint_index:
 		Game.checkpoint_index = index
 		checkpoint.activate()
+		FX.sparkles(self, checkpoint.global_position + Vector3.UP * 2.0, 26, 1.4, FX.MAGIC_HOT)
 		hud.toast("CHECKPOINT!")
 
 
@@ -159,7 +201,28 @@ func reach_goal(flagpole: Flagpole) -> void:
 	await tween.finished
 	hero.visual_root.rotation.y = 0.0  # Turn to face the camera.
 	hero.skin.play_emote()
+	hero.skin.squash(0.15)
+	FX.sparkles(self, hero.global_position + Vector3.UP * 1.2, 30, 1.2, FX.MAGIC_HOT)
+	_push_in_on_hero()
 	_after_goal()
+
+
+## Victory framing: bars in and a slow push from the gameplay view to a low three-quarter on
+## the celebrating hero. The HUD stays (the results card lives there).
+func _push_in_on_hero() -> void:
+	var view := hero.camera.camera
+	goal_cinematic = Cinematic.new()
+	goal_cinematic.skippable = false
+	add_child(goal_cinematic)
+	goal_cinematic.camera.global_transform = view.global_transform
+	goal_cinematic.begin([], view.fov)
+	var ahead := view.global_position - view.global_basis.z * view.global_position.distance_to(hero.global_position)
+	var hero_chest := hero.global_position + Vector3.UP * 1.1
+	# Hero on the right third (base levels show the results card on the left).
+	hud.results_on_left = true
+	goal_cinematic.shot(view.global_position, hero.global_position + Vector3(-0.4, 1.5, 7.0), ahead, 1.8, {
+		"look_to": hero_chest + Vector3(-1.5, 0.1, 0.0), "fov_from": view.fov, "fov_to": 36.0, "sway": 0.02,
+	})
 
 
 ## Called once the hero has slid down the flagpole. Override for story transitions.
@@ -368,10 +431,11 @@ func _spawn_hero() -> void:
 		start = _checkpoints[Game.checkpoint_index].position + Vector3(0, 0.05, 0)
 	hero.position = start
 	add_child(hero)
-	hero.camera.side_distance = 17.0
-	hero.camera.side_height = 3.4
+	hero.camera.side_distance = 11.0  # Close enough to read the hero's animation and squash.
+	hero.camera.side_height = 2.4  # Feet sit ~1/3 up the screen: the ground ahead (and pits) stay visible.
+	hero.camera.side_look_ahead = 3.5
 	hero.camera.side_fov = 40.0
-	hero.camera.side_limit_left = 10.5
+	hero.camera.side_limit_left = 7.0
 	hero.camera.snap()
 
 
@@ -391,9 +455,13 @@ func _build_environment() -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_sky_contribution = 0.5
 	env.ambient_light_color = Color(0.85, 0.85, 0.95)
-	env.ambient_light_energy = 1.2
+	env.ambient_light_energy = 1.05
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_white = 6.0
+	# ACES greys out a pastel palette: grade it back to a bright, saturated toy-box look.
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.35
+	env.adjustment_contrast = 1.08
 	env.ssao_enabled = true
 	env.ssao_intensity = 1.0
 	env.glow_enabled = true

@@ -1,5 +1,5 @@
 extends Node
-## Visual review of the Level 1 ending: results card, portal opening, world morph.
+## Visual review of the Level 1 ending: victory push-in, portal opening, world morph, results.
 ##   <godot> --resolution 1600x900 res://tests/screenshot_portal.tscn -- <output_dir>
 ## Quits before the cutscene switches scenes.
 
@@ -9,6 +9,7 @@ var _out_dir := "user://screenshots"
 
 
 func _ready() -> void:
+	Game.skip_intros = true  # Intros are reviewed by screenshot_cinematic.
 	var args := OS.get_cmdline_user_args()
 	if not args.is_empty():
 		_out_dir = args[0]
@@ -30,15 +31,11 @@ func _run() -> void:
 	level.hero.set_spawn(flag.global_position + Vector3(-1.0, 4.0, 0))
 	await _frames(5)
 	level.reach_goal(flag)
-	await get_tree().create_timer(2.5).timeout
-	await _shot("40_results_portal_button")
-	level.call(&"_portal_cutscene")
-	await get_tree().create_timer(1.3).timeout
-	await _shot("41_portal_opens")
-	await get_tree().create_timer(2.2).timeout
-	await _shot("42_world_morphing")
-	await get_tree().create_timer(1.6).timeout
-	await _shot("43_morphed")
+	# Flag -> victory push-in -> portal cutscene -> results on the white-out (all automatic).
+	for step: Array in [[2.2, "40_victory_push_in"], [2.4, "41_portal_opens"], [1.6, "42_walking_in"],
+			[0.9, "43_at_the_portal"], [0.7, "44_white_out"], [0.5, "45_clearing"], [1.2, "46_results_continue"]]:
+		await get_tree().create_timer(step[0]).timeout
+		await _shot(step[1])
 	get_tree().quit()
 
 
